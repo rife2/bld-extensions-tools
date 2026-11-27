@@ -61,7 +61,7 @@ public class ToolsBuild extends Project {
                 .include(dependency("org.junit.jupiter", "junit-jupiter", junit))
                 .include(dependency("org.junit.platform", "junit-platform-console-standalone", junit))
                 .include(dependency("org.mockito", "mockito-junit-jupiter",
-                        version(5, 24, 0)));
+                        version(5, 25, 0)));
 
         javadocOperation()
                 .javadocOptions()
