@@ -117,7 +117,7 @@ public class ProcessExecutor {
     public ProcessExecutor command(String... args) {
         ObjectTools.requireNotEmpty(args, "command");
         command_.clear();
-        command_.addAll(List.of(args));
+        command_.addAll(Arrays.asList(args));
         return this;
     }
 
