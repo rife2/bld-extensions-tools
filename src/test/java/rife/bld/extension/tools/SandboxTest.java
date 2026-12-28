@@ -50,8 +50,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static rife.bld.dependencies.Repository.CENTRAL_SNAPSHOTS;
-import static rife.bld.dependencies.Repository.MAVEN_CENTRAL;
+import static rife.bld.dependencies.Repository.*;
 
 @DisplayName("Sandbox")
 class SandboxTest {
@@ -1208,6 +1207,24 @@ class SandboxTest {
         Dependency withTransitives() {
             return new Dependency("com.fasterxml.jackson.core", "jackson-databind",
                     new VersionNumber(2, 15, 2));
+        }
+    }
+
+    @Nested
+    @DisplayName("resolveLatestVersion")
+    class ResolveLatestVersion {
+
+        @Test
+        void resolveBldMavenCentralVersion() {
+            var bld = new Dependency("com.uwyn.rife2", "bld", new VersionNumber(1, 0));
+            assertTrue(Sandbox.resolveLatestVersion(bld, List.of(MAVEN_CENTRAL, GOOGLE_MAVEN_CENTRAL))
+                    .compareTo(bld.version()) > 0);
+        }
+
+        @Test
+        void resolveBldVersion() {
+            var bld = new Dependency("com.uwyn.rife2", "bld", new VersionNumber(1, 0));
+            assertTrue(Sandbox.resolveLatestVersion(bld, List.of(RIFE2_RELEASES)).compareTo(bld.version()) > 0);
         }
     }
 

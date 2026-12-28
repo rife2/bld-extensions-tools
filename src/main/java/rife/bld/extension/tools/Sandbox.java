@@ -68,7 +68,7 @@ import java.util.zip.ZipInputStream;
  * @since 1.4
  */
 @NullMarked
-@SuppressWarnings("PMD.ExcessiveImports")
+@SuppressWarnings({"PMD.ExcessiveImports", "PMD.CouplingBetweenObjects"})
 public final class Sandbox {
 
     private static final String DEPENDENCIES = "dependencies";
@@ -138,6 +138,21 @@ public final class Sandbox {
                 .normalize();
         sandboxExtensionDirectory_ = sandboxDirectory_.resolve(extensionName_).normalize();
         sandboxSnapshotFile_ = sandboxDirectory_.resolve("sandbox.snapshot");
+    }
+
+    /**
+     * Resolves the latest available version of the given dependency.
+     *
+     * @param dependency   the dependency to check
+     * @param repositories the repositories to search
+     * @return the latest version of the dependency
+     */
+    public static Version resolveLatestVersion(Dependency dependency, List<Repository> repositories) {
+        var resolver = new ParallelDependencyResolver(
+                new VersionResolution(null), artifactRetriever, repositories);
+        var latestVersions = resolver.resolveLatestVersions(List.of(dependency));
+
+        return latestVersions.get(0);
     }
 
     @SuppressFBWarnings("EXS_EXCEPTION_SOFTENING_NO_CONSTRAINTS")
