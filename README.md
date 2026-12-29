@@ -111,7 +111,7 @@ The following static methods are provided:
 | [`joinClasspath(String... paths)`](https://rife2.github.io/bld-extensions-tools/rife/bld/extension/tools/PathTools.html#joinClasspath(java.lang.String...))                                   | Joins non-blank string paths into a classpath string (entries used verbatim, not normalized).                           |
 | [`joinClasspath(Collection<? extends Path> paths)`](https://rife2.github.io/bld-extensions-tools/rife/bld/extension/tools/PathTools.html#joinClasspath(java.util.Collection))                  | Joins a collection of paths into a classpath string using normalized absolute paths.                                    |
 | [`joinClasspath(Path... paths)`](https://rife2.github.io/bld-extensions-tools/rife/bld/extension/tools/PathTools.html#joinClasspath(java.nio.file.Path...))                                   | Joins multiple paths into a classpath string using normalized absolute paths.                                           |
-| [`quoteArgForArgFile(String arg)`](https://rife2.github.io/bld-extensions-tools/rife/bld/extension/tools/PathTools.html#quoteArgForArgFile(java.lang.String))                                 | Quotes an argument for an `@argfile` when empty, containing whitespace, or containing a double quote.                   |
+| [`quoteArgForArgFile(String arg)`](https://rife2.github.io/bld-extensions-tools/rife/bld/extension/tools/PathTools.html#quoteArgForArgFile(java.lang.String))                                 | Quotes an argument for an `@argfile` when empty, containing whitespace, a quote, or `#`, escaping backslashes and newlines. |
 
 ## Process Executor
 

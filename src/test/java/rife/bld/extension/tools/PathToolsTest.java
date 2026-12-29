@@ -492,7 +492,25 @@ class PathToolsTest {
                     // input "a" -> "\"a\""
                     Arguments.of("\"a\"", "\"\\\"a\\\"\""),
                     // input a""b -> "a\"\"b"
-                    Arguments.of("a\"\"b", "\"a\\\"\\\"b\"")
+                    Arguments.of("a\"\"b", "\"a\\\"\\\"b\""),
+                    // input a\"b -> "a\\\"b" (backslash escaped before quote)
+                    Arguments.of("a\\\"b", "\"a\\\\\\\"b\""),
+                    // input \" -> "\\\"" (backslash escaped before quote)
+                    Arguments.of("\\\"", "\"\\\\\\\"\"")
+            );
+        }
+
+        static Stream<Arguments> specialCharacterCases() {
+            return Stream.of(
+                    Arguments.of("#foo", "\"#foo\""),
+                    Arguments.of("a#b", "\"a#b\""),
+                    Arguments.of("#", "\"#\""),
+                    Arguments.of("a'b", "\"a'b\""),
+                    Arguments.of("'", "\"'\""),
+                    Arguments.of("a\\#b", "\"a\\\\#b\""),
+                    Arguments.of("a\\'b", "\"a\\\\'b\""),
+                    Arguments.of("a#b c", "\"a#b c\""),
+                    Arguments.of("a'b c", "\"a'b c\"")
             );
         }
 
@@ -500,7 +518,8 @@ class PathToolsTest {
             return Stream.of(
                     Arguments.of("a \"b\" c", "\"a \\\"b\\\" c\""),
                     Arguments.of(" \"", "\" \\\"\""),
-                    Arguments.of("\t\"", "\"\t\\\"\"")
+                    Arguments.of("\t\"", "\"\t\\\"\""),
+                    Arguments.of("a\\ \"b\"", "\"a\\\\ \\\"b\\\"\"")
             );
         }
 
@@ -512,9 +531,14 @@ class PathToolsTest {
                     Arguments.of("  ", "\"  \""),
                     Arguments.of("a\tb", "\"a\tb\""),
                     Arguments.of("\t", "\"\t\""),
-                    Arguments.of("a\nb", "\"a\nb\""),
-                    Arguments.of("\n", "\"\n\""),
-                    Arguments.of("a\rb", "\"a\rb\"")
+                    Arguments.of("a\nb", "\"a\\nb\""),
+                    Arguments.of("\n", "\"\\n\""),
+                    Arguments.of("a\rb", "\"a\\rb\""),
+                    Arguments.of("\r", "\"\\r\""),
+                    Arguments.of("a\\ b", "\"a\\\\ b\""),
+                    Arguments.of("a\\\nb", "\"a\\\\\\nb\""),
+                    Arguments.of("a\\\rb", "\"a\\\\\\rb\""),
+                    Arguments.of("a\\\tb", "\"a\\\\\tb\"")
             );
         }
 
@@ -531,12 +555,20 @@ class PathToolsTest {
             assertEquals("\"\"", PathTools.quoteArgForArgFile(""));
         }
 
+        @ParameterizedTest(name = "[{index}] \"{0}\" -> {1}")
+        @MethodSource("specialCharacterCases")
+        @DisplayName("quotes args containing # or single quotes")
+        void specialCharacters(String input, String expected) {
+            assertEquals(expected, PathTools.quoteArgForArgFile(input));
+        }
+
         @ParameterizedTest(name = "[{index}] \"{0}\" -> unchanged")
         @ValueSource(strings = {
                 "abc", "file.jar", "-cp", "a=b", "a/b", "a-b", "a_b", "a.b",
-                "C:\\path\\to\\file.jar", "arg@value", "a,b", "a:b", "a=b/c"
+                "C:\\path\\to\\file.jar", "arg@value", "a,b", "a:b", "a=b/c",
+                "a\\b", "a\\", "@foo", "a@b", "a\\@b"
         })
-        @DisplayName("returns arg unchanged when it has no whitespace or quote")
+        @DisplayName("returns arg unchanged when it has no whitespace, quote, or #")
         void unchanged(String arg) {
             assertEquals(arg, PathTools.quoteArgForArgFile(arg));
         }

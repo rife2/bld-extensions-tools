@@ -238,8 +238,12 @@ public final class PathTools {
 
     /**
      * Quotes an argument for inclusion in an {@code @argfile} when it is empty,
-     * contains any whitespace (spaces, tabs, or any other Unicode whitespace), or
-     * contains a double quote.
+     * contains any whitespace (spaces, tabs, or any other Unicode whitespace),
+     * contains a double or single quote, or contains a {@code #} character.
+     * <p>
+     * When quoting, backslashes, double quotes, newlines, and carriage returns are
+     * escaped, since the {@code @argfile} parser interprets backslash escapes inside
+     * double quotes and treats literal newlines as argument separators.
      *
      * @param arg the argument to quote if necessary
      * @return the quoted argument, or the original argument if quoting is not needed
@@ -248,8 +252,13 @@ public final class PathTools {
     public static String quoteArgForArgFile(String arg) {
         if (arg.isEmpty()
                 || arg.chars().anyMatch(Character::isWhitespace)
-                || arg.indexOf('"') >= 0) {
-            return "\"" + arg.replace("\"", "\\\"") + "\"";
+                || arg.indexOf('"') >= 0
+                || arg.indexOf('\'') >= 0
+                || arg.indexOf('#') >= 0) {
+            return "\"" + arg.replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r") + "\"";
         }
         return arg;
     }
