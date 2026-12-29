@@ -16,7 +16,7 @@ To use, include the following in your `bld` build file:
 repositories = List.of(RIFE2_SNAPSHOTS, RIFE2_RELEASES, ...);
 
 scope(compile).include(
-    dependency("com.uwyn.rife2", "bld-extensions-tools", version(1, 6, 0))
+    dependency("com.uwyn.rife2", "bld-extensions-tools", version(1, 6, 2))
 );
 ```
 
