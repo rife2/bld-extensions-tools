@@ -39,17 +39,22 @@ import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static rife.bld.dependencies.Repository.*;
 
 @DisplayName("Sandbox")
@@ -99,6 +104,12 @@ class SandboxTest {
         return (String) m.invoke(sandbox, url, version);
     }
 
+    static boolean isIgnoredByGitIgnore(String content, String entry) throws Exception {
+        var m = Sandbox.class.getDeclaredMethod("isIgnoredByGitIgnore", String.class, String.class);
+        m.setAccessible(true);
+        return (boolean) m.invoke(null, content, entry);
+    }
+
     @SuppressWarnings("SameParameterValue")
     static boolean isSnapshotValid(Sandbox sandbox, String key, String inputsHash, Path dir) throws Exception {
         var m = Sandbox.class.getDeclaredMethod("isSnapshotValid", String.class, String.class, Path.class);
@@ -127,6 +138,28 @@ class SandboxTest {
         } catch (MalformedURLException e) {
             throw new IllegalArgumentException(s, e);
         }
+    }
+
+    static Path zipWithUnixMode(Path zip, String entryName, String content, int mode) throws Exception {
+        try (var zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            zos.putNextEntry(new ZipEntry(entryName));
+            zos.write(content.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        var bytes = Files.readAllBytes(zip);
+        for (int i = 0; i + 46 <= bytes.length; i++) {
+            if (bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 1 && bytes[i + 3] == 2) {
+                bytes[i + 5] = 3;
+                var attrs = mode << 16;
+                bytes[i + 38] = (byte) (attrs & 0xff);
+                bytes[i + 39] = (byte) ((attrs >>> 8) & 0xff);
+                bytes[i + 40] = (byte) ((attrs >>> 16) & 0xff);
+                bytes[i + 41] = (byte) ((attrs >>> 24) & 0xff);
+                break;
+            }
+        }
+        Files.write(zip, bytes);
+        return zip;
     }
 
     BaseProject project() throws Exception {
@@ -224,6 +257,25 @@ class SandboxTest {
     @Nested
     @DisplayName("downloadDependencies - validation & cache path")
     class DownloadTests {
+
+        @Test
+        void failedDependencyDownloadPreservesExistingContent() throws Exception {
+            var proj = project();
+            var sandbox = new Sandbox("ext-preserve", proj, false);
+            var extDir = sandbox.getSandboxExtensionDirectory();
+            Files.createDirectories(extDir);
+            Files.writeString(extDir.resolve("old.jar"), "old");
+
+            var deps = List.of(new Dependency("org.example", "missing", new VersionNumber(1, 0)));
+            var emptyRepo = tmp.resolve("empty-repo");
+            Files.createDirectories(emptyRepo);
+            var repos = List.of(new Repository(emptyRepo.toUri().toString()));
+
+            assertThrows(RuntimeException.class,
+                    () -> sandbox.downloadDependencies(deps, repos, new VersionResolution(null)));
+
+            assertEquals("old", Files.readString(extDir.resolve("old.jar")));
+        }
 
         @Test
         void fileOverloadWithoutResolutionRejectsEscaping() throws Exception {
@@ -471,6 +523,30 @@ class SandboxTest {
     @Nested
     @DisplayName("downloadZip - hash & cache path")
     class DownloadZipCacheTests {
+
+        @Test
+        void cleansStaleTemporaryDirectories() throws Exception {
+            var zip = tmp.resolve("stale.zip");
+            try (var zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+                zos.putNextEntry(new ZipEntry("hello.txt"));
+                zos.write("hello".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            var sandbox = new Sandbox("zip-stale", project());
+            var sandboxDir = sandbox.getSandboxDirectory();
+            Files.createDirectories(sandboxDir);
+            var staleStaging = sandboxDir.resolve(".staging-stale");
+            Files.createDirectories(staleStaging);
+            Files.writeString(staleStaging.resolve("junk.txt"), "junk");
+            var staleBackup = sandboxDir.resolve(".backup-stale");
+            Files.createDirectories(staleBackup);
+            Files.writeString(staleBackup.resolve("junk.txt"), "junk");
+
+            sandbox.downloadZip(zip.toUri().toURL(), "v1");
+
+            assertFalse(Files.exists(staleStaging));
+            assertFalse(Files.exists(staleBackup));
+        }
 
         @Test
         void createsGitIgnoreAfterDownload() throws Exception {
@@ -727,6 +803,93 @@ class SandboxTest {
         }
 
         @Test
+        void failedDownloadPreservesExistingContent() throws Exception {
+            var goodZip = tmp.resolve("good.zip");
+            try (var zos = new ZipOutputStream(Files.newOutputStream(goodZip))) {
+                zos.putNextEntry(new ZipEntry("old.txt"));
+                zos.write("old".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            var sandbox = new Sandbox("zip-preserve", project());
+            var result = sandbox.downloadZip(goodZip.toUri().toURL(), "v1");
+            assertEquals("old", Files.readString(result.resolve("old.txt")));
+
+            var badZip = tmp.resolve("bad.txt");
+            Files.writeString(badZip, "not a zip");
+            assertThrows(UncheckedIOException.class,
+                    () -> sandbox.downloadZip(badZip.toUri().toURL(), "v2"));
+
+            assertEquals("old", Files.readString(result.resolve("old.txt")));
+        }
+
+        @Test
+        void preservesUnixExecutablePermissions() throws Exception {
+            var zip = zipWithUnixMode(tmp.resolve("exec.zip"), "bin/tool",
+                    "#!/bin/sh\necho hi\n", 0100755);
+
+            var sandbox = new Sandbox("zip-exec", project());
+            var result = sandbox.downloadZip(zip.toUri().toURL(), "v1");
+            var tool = result.resolve("bin/tool");
+            assertEquals("#!/bin/sh\necho hi\n", Files.readString(tool));
+            if (Files.getFileStore(tool).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                assertTrue(Files.isExecutable(tool));
+                assertEquals(Set.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.OWNER_EXECUTE,
+                        PosixFilePermission.GROUP_READ,
+                        PosixFilePermission.GROUP_EXECUTE,
+                        PosixFilePermission.OTHERS_READ,
+                        PosixFilePermission.OTHERS_EXECUTE
+                ), Files.getPosixFilePermissions(tool));
+            }
+        }
+
+        @Test
+        void preservesUnixNonExecutablePermissions() throws Exception {
+            var zip = zipWithUnixMode(tmp.resolve("noexec.zip"), "data.txt", "data", 0100644);
+
+            var sandbox = new Sandbox("zip-noexec", project());
+            var result = sandbox.downloadZip(zip.toUri().toURL(), "v1");
+            var data = result.resolve("data.txt");
+            assertEquals("data", Files.readString(data));
+            if (Files.getFileStore(data).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                assertFalse(Files.isExecutable(data));
+                assertEquals(Set.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.GROUP_READ,
+                        PosixFilePermission.OTHERS_READ
+                ), Files.getPosixFilePermissions(data));
+            }
+        }
+
+        @Test
+        void rejectsEmptyContent() throws Exception {
+            var empty = tmp.resolve("empty.zip");
+            Files.write(empty, new byte[0]);
+
+            var sandbox = new Sandbox("zip-empty-content", project());
+            var ex = assertThrows(UncheckedIOException.class,
+                    () -> sandbox.downloadZip(empty.toUri().toURL(), "v1"));
+            assertNotNull(ex.getCause());
+            assertTrue(ex.getCause().getMessage().contains("not a ZIP"));
+        }
+
+        @Test
+        void rejectsNonZipContent() throws Exception {
+            var notZip = tmp.resolve("not-a-zip.txt");
+            Files.writeString(notZip, "<html>not a zip</html>");
+
+            var sandbox = new Sandbox("zip-not-zip", project());
+            var ex = assertThrows(UncheckedIOException.class,
+                    () -> sandbox.downloadZip(notZip.toUri().toURL(), "v1"));
+            assertNotNull(ex.getCause());
+            assertTrue(ex.getCause().getMessage().contains("not a ZIP"));
+            assertFalse(Files.exists(sandbox.getSandboxDirectory().resolve("sandbox.snapshot")));
+        }
+
+        @Test
         void rejectsZipSlipEntry() throws Exception {
             var zip = tmp.resolve("evil.zip");
             try (var zos = new ZipOutputStream(Files.newOutputStream(zip))) {
@@ -818,6 +981,25 @@ class SandboxTest {
     }
 
     @Nested
+    @DisplayName("gitignore matching")
+    class GitIgnorePatternTests {
+
+        @Test
+        void doubleAsteriskNotBoundedBySlashesDoesNotCrossDirectories() throws Exception {
+            assertFalse(isIgnoredByGitIgnore("a**b\n", "a/x/b/"));
+            assertTrue(isIgnoredByGitIgnore("a/**/b\n", "a/x/y/b/"));
+        }
+
+        @Test
+        void matchesAnchoredAndUnanchoredPatterns() throws Exception {
+            assertTrue(isIgnoredByGitIgnore("lib/.sandbox/\n", "lib/.sandbox/"));
+            assertTrue(isIgnoredByGitIgnore("lib/\n", "lib/.sandbox/"));
+            assertTrue(isIgnoredByGitIgnore("**/.sandbox/\n", "lib/.sandbox/"));
+            assertFalse(isIgnoredByGitIgnore("other/\n", "lib/.sandbox/"));
+        }
+    }
+
+    @Nested
     @DisplayName("hashInputs canonicalization")
     class HashInputsCanonicalizationTests {
 
@@ -848,6 +1030,23 @@ class SandboxTest {
                     List.of(new Dependency("org.example", "aaa", new VersionNumber(2, 0))), repos, vr);
 
             assertNotEquals(h1, h2);
+        }
+
+        @Test
+        void exclusionOrderDoesNotAffectHash() throws Exception {
+            var sandbox = new Sandbox("hash-order-exclusions", project());
+            var vr = new VersionResolution(null);
+            var repos = List.of(MAVEN_CENTRAL);
+
+            var d1 = new Dependency("org.example", "aaa", new VersionNumber(1, 0))
+                    .exclude("org.example", "x")
+                    .exclude("org.example", "y");
+            var d2 = new Dependency("org.example", "aaa", new VersionNumber(1, 0))
+                    .exclude("org.example", "y")
+                    .exclude("org.example", "x");
+
+            assertEquals(hashInputs(sandbox, List.of(d1), repos, vr),
+                    hashInputs(sandbox, List.of(d2), repos, vr));
         }
 
         @Test
@@ -1215,6 +1414,28 @@ class SandboxTest {
     class ResolveLatestVersion {
 
         @Test
+        void rejectsEmptyRepositories() {
+            var dep = new Dependency("com.uwyn.rife2", "bld", new VersionNumber(1, 0));
+            assertThrows(IllegalArgumentException.class,
+                    () -> Sandbox.resolveLatestVersion(dep, List.of()));
+        }
+
+        @Test
+        @SuppressWarnings("DataFlowIssue")
+        void rejectsNullDependency() {
+            assertThrows(NullPointerException.class,
+                    () -> Sandbox.resolveLatestVersion(null, List.of(MAVEN_CENTRAL)));
+        }
+
+        @Test
+        @SuppressWarnings("DataFlowIssue")
+        void rejectsNullRepositories() {
+            var dep = new Dependency("com.uwyn.rife2", "bld", new VersionNumber(1, 0));
+            assertThrows(NullPointerException.class,
+                    () -> Sandbox.resolveLatestVersion(dep, null));
+        }
+
+        @Test
         void resolveBldMavenCentralVersion() {
             var bld = new Dependency("com.uwyn.rife2", "bld", new VersionNumber(1, 0));
             assertTrue(Sandbox.resolveLatestVersion(bld, List.of(MAVEN_CENTRAL, GOOGLE_MAVEN_CENTRAL))
@@ -1262,6 +1483,93 @@ class SandboxTest {
                 props.store(out, "");
             }
             assertFalse(isSnapshotValid(sandbox, "ext-snap", inputsHash, extDir));
+        }
+
+        @Test
+        void invalidWhenSandboxDirectoryUnreadable() throws Exception {
+            var sandbox = new Sandbox("ext-snap-unreadable", project());
+            var extDir = sandbox.getSandboxExtensionDirectory();
+            var locked = extDir.resolve("locked");
+            Files.createDirectories(locked);
+            Files.writeString(locked.resolve("f.txt"), "data");
+            var deps = List.of(new Dependency("org.example", "example",
+                    new VersionNumber(1, 0)));
+            var repos = List.of(MAVEN_CENTRAL);
+            var vr = new VersionResolution(null);
+            String inputsHash = hashInputs(sandbox, deps, repos, vr);
+            String snapVal = snapshotValue(sandbox, inputsHash, extDir);
+            var snapFile = sandbox.getSandboxDirectory().resolve("sandbox.snapshot");
+            Files.createDirectories(snapFile.getParent());
+            var props = new Properties();
+            props.setProperty("ext-snap-unreadable", snapVal);
+            try (var out = Files.newOutputStream(snapFile)) {
+                props.store(out, "");
+            }
+            assumeTrue(Files.getFileStore(locked).supportsFileAttributeView(PosixFileAttributeView.class));
+            assumeTrue(!"root".equals(System.getProperty("user.name")));
+            try {
+                Files.setPosixFilePermissions(locked, Set.of());
+                assertFalse(isSnapshotValid(sandbox, "ext-snap-unreadable", inputsHash, extDir));
+            } finally {
+                Files.setPosixFilePermissions(locked, Set.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.OWNER_EXECUTE));
+            }
+        }
+
+        @Test
+        void invalidWhenSnapshotMalformed() throws Exception {
+            var sandbox = new Sandbox("ext-snap-malformed", project());
+            var extDir = sandbox.getSandboxExtensionDirectory();
+            Files.createDirectories(extDir);
+            Files.writeString(extDir.resolve("f.txt"), "data");
+            var snapFile = sandbox.getSandboxDirectory().resolve("sandbox.snapshot");
+            Files.createDirectories(snapFile.getParent());
+            Files.writeString(snapFile, "ext-snap-malformed=\\uZZZZ\n");
+            assertFalse(isSnapshotValid(sandbox, "ext-snap-malformed", "any", extDir));
+        }
+
+        @Test
+        void saveSnapshotRecoversFromMalformedSnapshot() throws Exception {
+            var zip = tmp.resolve("simple.zip");
+            try (var zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+                zos.putNextEntry(new ZipEntry("a.txt"));
+                zos.write("a".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            var sandbox = new Sandbox("zip-malformed-snapshot", project());
+            var snapFile = sandbox.getSandboxDirectory().resolve("sandbox.snapshot");
+            Files.createDirectories(snapFile.getParent());
+            Files.writeString(snapFile, "broken=\\uZZZZ\n");
+
+            var result = sandbox.downloadZip(zip.toUri().toURL(), "v1");
+            assertEquals("a", Files.readString(result.resolve("a.txt")));
+            assertNotNull(readSnapshot(sandbox).getProperty("zip-malformed-snapshot"));
+        }
+
+        @Test
+        void unversionedDependencyIsNotCached() throws Exception {
+            var proj = project();
+            var sandbox = new Sandbox("ext-unversioned", proj);
+            var extDir = sandbox.getSandboxExtensionDirectory();
+            Files.createDirectories(extDir);
+            Files.writeString(extDir.resolve("f.txt"), "data");
+            var deps = List.of(new Dependency("org.example", "example"));
+            var repos = List.of(MAVEN_CENTRAL);
+            var vr = new VersionResolution(null);
+            String inputsHash = hashInputs(sandbox, deps, repos, vr);
+            String snapVal = snapshotValue(sandbox, inputsHash, extDir);
+            var snapFile = sandbox.getSandboxDirectory().resolve("sandbox.snapshot");
+            Files.createDirectories(snapFile.getParent());
+            var props = new Properties();
+            props.setProperty("ext-unversioned", snapVal);
+            try (var out = Files.newOutputStream(snapFile)) {
+                props.store(out, "");
+            }
+            proj.offline(true);
+            assertThrows(IllegalStateException.class,
+                    () -> sandbox.downloadDependencies(deps, repos, vr));
         }
 
         @Test
