@@ -64,6 +64,7 @@ public class ToolsBuild extends Project {
                         version(5, 25, 0)));
 
         javadocOperation()
+                .excluded("rife[/\\\\]bld[/\\\\]extension[/\\\\]tools[/\\\\]internal")
                 .javadocOptions()
                 .author()
                 .tag("apiNote", "a", "API Note:")
