@@ -181,12 +181,16 @@ public final class SystemTools {
      * the provided OS name and environment variables.
      *
      * <p>The {@code OSTYPE} and {@code CYGWIN} environment variables are treated as
-     * the most reliable markers when exported. Explicit Cygwin paths in {@code SHELL},
-     * {@code PATH}, and {@code TERM} are also checked as weaker signals, but generic
-     * Unix shell paths (such as {@code /usr/bin/bash}) and terminal types (such as
-     * {@code xterm}) are intentionally excluded because they are also common in MSYS2,
-     * Git Bash, and other Unix-like Windows environments, and would otherwise cause
-     * false positives that could misclassify those environments as Cygwin.
+     * the most reliable markers when exported.
+     * <p>
+     * Explicit Cygwin paths in {@code SHELL}, {@code PATH}, and {@code TERM} are also
+     * checked as weaker signals
+     * <p>
+     * Generic Unix shell paths (such as {@code /usr/bin/bash}) and terminal types
+     * (such as {@code xterm}) are intentionally excluded because they are also common
+     * in {@code MSYS2}, Git Bash, and other Unix-like Windows environments. They would
+     * otherwise cause false positives that could misclassify those environments as
+     * Cygwin.
      *
      * @param osName      the name of the operating system
      * @param envProvider a function to retrieve environment variables

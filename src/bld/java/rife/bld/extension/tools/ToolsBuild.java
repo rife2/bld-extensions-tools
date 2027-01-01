@@ -39,7 +39,7 @@ public class ToolsBuild extends Project {
         pkg = "rife.bld.extension.tools";
         name = "Extensions Tools";
         archiveBaseName = "bld-extensions-tools";
-        version = version(1, 7, 0, "SNAPSHOT");
+        version = version(1, 7, 0);
 
         javaRelease = 17;
 
