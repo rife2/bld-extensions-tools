@@ -39,7 +39,7 @@ public class ToolsBuild extends Project {
         pkg = "rife.bld.extension.tools";
         name = "Extensions Tools";
         archiveBaseName = "bld-extensions-tools";
-        version = version(1, 6, 3, "SNAPSHOT");
+        version = version(1, 7, 0, "SNAPSHOT");
 
         javaRelease = 17;
 
@@ -50,7 +50,7 @@ public class ToolsBuild extends Project {
 
         var junit = version(6, 1, 3);
         scope(provided)
-                .include(dependency("com.uwyn.rife2", "bld", version(3, 0, 1)))
+                .include(dependency("com.uwyn.rife2", "bld", version(3, 1, 0)))
                 .include(dependency("com.uwyn.rife2", "bld-testing-helpers",
                         version(1, 1, 1)))
                 .include(dependency("org.jspecify", "jspecify", version(1, 0, 1)))

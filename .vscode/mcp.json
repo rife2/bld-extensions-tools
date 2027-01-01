@@ -1,0 +1,17 @@
+{
+    "servers": {
+        "Extensions Tools": {
+            "type": "stdio",
+            "command": "java",
+            "args": [
+                "-jar",
+                "lib/bld/bld-wrapper.jar",
+                "./bld",
+                "--build",
+                "rife.bld.extension.tools.ToolsBuild",
+                "--use-stderr",
+                "mcp"
+            ]
+        }
+    }
+}
